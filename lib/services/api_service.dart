@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'notification_service.dart';
 
 class ApiService {
   // ✅ URL de base modifiable
@@ -368,6 +369,15 @@ class ApiService {
       // ✅ Correction: Gérer les erreurs 400 (validation échouée)
       if (response.statusCode == 201 || response.statusCode == 200) {
         print('✅ Success');
+
+        // ✅ CORRECTION : Convertir DateTime en String
+        await NotificationService().showScheduleNotification(
+          title: titre,
+          description: description ?? '',
+          dateDebut: dateDebut.toIso8601String().split('T')[0], // Converti en String
+          heureDebut: heureDebut,
+        );
+
         return {'success': true, 'schedule': data['schedule']};
       } else if (response.statusCode == 400) {
         print('❌ Validation échouée: ${data['message']}');
@@ -456,6 +466,38 @@ class ApiService {
       return token != null;
     } catch (e) {
       return false;
+    }
+  }
+
+  // ✅ AJOUT : Enregistrer le token FCM
+  static Future<Map<String, dynamic>> registerFcmToken(String token) async {
+    try {
+      final currentToken = await getToken();
+      if (currentToken == null) {
+        return {'success': false, 'message': 'Non authentifié'};
+      }
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl/auth/register-fcm-token'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $currentToken',
+        },
+        body: jsonEncode({
+          'fcmToken': token,
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data;
+      } else {
+        print('Erreur serveur: ${response.statusCode}');
+        return {'success': false, 'message': 'Erreur serveur'};
+      }
+    } catch (e) {
+      print('Erreur enregistrement FCM token: $e');
+      return {'success': false, 'message': 'Erreur de connexion'};
     }
   }
 }

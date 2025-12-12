@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../services/webrtc_service.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 
 class CallScreen extends StatefulWidget {
   final WebRTCService? webrtcService;
@@ -18,40 +19,58 @@ class CallScreen extends StatefulWidget {
   }) : super(key: key);
 
   @override
-  _CallScreenState createState() => _CallScreenState();
+  CallScreenState createState() => CallScreenState();
 }
 
-class _CallScreenState extends State<CallScreen> {
+class CallScreenState extends State<CallScreen> {
   late final WebRTCService _webrtcService;
   String _statusText = '';
   bool _isMuted = false;
-
-  DateTime? _callStartTime;
+  DateTime? _callStartTime; // ✅ Ne plus initialiser dans initState
   DateTime? _callEndTime;
   String _callStatus = 'failed';
   bool _callHistorySaved = false;
+  bool _isDisposed = false;
+
+  final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
 
   @override
   void initState() {
     super.initState();
     _webrtcService = widget.webrtcService ?? WebRTCService();
+
+    NotificationService().cancelCallNotification();
+
+    _initRenderers();
     _setupCallbacks();
 
-    _callStartTime = DateTime.now();
-
+    // ✅ CORRECTION : Ne pas initialiser callStartTime ici
     if (widget.isIncoming) {
       _statusText = 'Appel entrant...';
       _callStatus = 'incoming';
     } else {
-      _statusText = 'Appel sortant...';
+      _statusText = 'Connexion...';
       _callStatus = 'outgoing';
       _initiateCall();
     }
+
+    NotificationService().onCallEndedFromNotification = () {
+      if (!_isDisposed && mounted) {
+        print('🔴 Appel terminé via notification, fermeture écran');
+        _handleCallEnded();
+      }
+    };
+  }
+
+  Future<void> _initRenderers() async {
+    await _localRenderer.initialize();
+    await _remoteRenderer.initialize();
   }
 
   void _setupCallbacks() {
     _webrtcService.onCallStateChanged = (state) {
-      if (!mounted) return;
+      if (!mounted || _isDisposed) return;
 
       setState(() {
         switch (state) {
@@ -62,23 +81,29 @@ class _CallScreenState extends State<CallScreen> {
             _statusText = 'Sonnerie...';
             break;
           case CallState.connected:
-            _statusText = 'En communication';
-            _callStatus = 'completed';
+          // ✅ CORRECTION : Démarrer le compteur SEULEMENT ici
             if (_callStartTime == null) {
               _callStartTime = DateTime.now();
+              print('⏱️ Compteur démarré à $_callStartTime');
             }
+            _statusText = 'En communication';
+            _callStatus = 'completed';
             break;
           case CallState.ended:
-            _statusText = 'Appel terminé';
-            _callEndTime = DateTime.now();
-            _saveCallHistory();
-            Future.delayed(Duration(seconds: 2), () {
-              if (mounted) Navigator.pop(context);
-            });
+            _handleCallEnded();
             break;
           default:
             break;
         }
+      });
+    };
+
+    // ✅ Gérer le flux audio distant
+    _webrtcService.onRemoteStream = (stream) {
+      if (!mounted || _isDisposed) return;
+      print('🔊 Stream distant reçu');
+      setState(() {
+        _remoteRenderer.srcObject = stream;
       });
     };
   }
@@ -87,7 +112,7 @@ class _CallScreenState extends State<CallScreen> {
     try {
       await _webrtcService.makeCall(widget.destinationUserId!);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _isDisposed) return;
       setState(() {
         _statusText = 'Erreur: $e';
         _callStatus = 'failed';
@@ -95,10 +120,28 @@ class _CallScreenState extends State<CallScreen> {
     }
   }
 
+  void _handleCallEnded() {
+    if (_isDisposed) return;
+
+    setState(() {
+      _statusText = 'Appel terminé';
+      _callEndTime = DateTime.now();
+    });
+
+    _saveCallHistory();
+
+    Future.delayed(Duration(seconds: 1), () {
+      if (mounted && !_isDisposed) {
+        Navigator.pop(context);
+      }
+    });
+  }
+
   Future<void> _saveCallHistory() async {
-    if (_callHistorySaved) return;
+    if (_callHistorySaved || _isDisposed) return;
     _callHistorySaved = true;
 
+    // ✅ CORRECTION : Calculer la durée correctement
     final duration = _callEndTime != null && _callStartTime != null
         ? _callEndTime!.difference(_callStartTime!).inSeconds
         : 0;
@@ -107,7 +150,9 @@ class _CallScreenState extends State<CallScreen> {
     if (_callStatus == 'completed' && duration > 0) {
       finalStatus = 'completed';
     } else if (_callStatus == 'incoming' || _callStatus == 'outgoing') {
-      finalStatus = 'no_answer';
+      finalStatus = 'no-answer';
+    } else if (_callStatus == 'rejected') {
+      finalStatus = 'rejected';
     } else {
       finalStatus = 'failed';
     }
@@ -116,7 +161,7 @@ class _CallScreenState extends State<CallScreen> {
       final receiverId = int.tryParse(widget.destinationUserId ?? '0');
       if (receiverId == null || receiverId == 0) return;
 
-      print('📝 Sauvegarde de l\'historique: $finalStatus, durée: ${duration}s');
+      print('💾 Sauvegarde: $finalStatus, durée: ${duration}s');
 
       final result = await ApiService.saveCallHistory(
         receiverId: receiverId,
@@ -127,16 +172,17 @@ class _CallScreenState extends State<CallScreen> {
       );
 
       if (result['success']) {
-        print('✅ Historique sauvegardé avec succès');
+        print('✅ Historique sauvegardé');
       } else {
-        print('❌ Échec sauvegarde historique: ${result['message']}');
+        print('❌ Échec sauvegarde: ${result['message']}');
       }
     } catch (e) {
-      print('❌ Erreur sauvegarde historique: $e');
+      print('❌ Erreur sauvegarde: $e');
     }
   }
 
   void _handleReject() {
+    if (_isDisposed) return;
     _callStatus = 'rejected';
     _callEndTime = DateTime.now();
     _webrtcService.rejectCall();
@@ -145,10 +191,10 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   void _handleEndCall() {
+    if (_isDisposed) return;
     _callEndTime = DateTime.now();
     _webrtcService.endCall();
     _saveCallHistory();
-    Navigator.pop(context);
   }
 
   @override
@@ -185,7 +231,9 @@ class _CallScreenState extends State<CallScreen> {
                   _statusText,
                   style: TextStyle(color: Colors.white70, fontSize: 18),
                 ),
-                if (_webrtcService.callState == CallState.connected && _callStartTime != null)
+                // ✅ Afficher le timer seulement si callStartTime existe
+                if (_webrtcService.callState == CallState.connected &&
+                    _callStartTime != null)
                   _buildCallTimer(),
               ],
             ),
@@ -274,7 +322,7 @@ class _CallScreenState extends State<CallScreen> {
           icon: Icons.volume_up,
           color: Colors.white,
           onPressed: () {
-            Helper.setSpeakerphoneOn(true);
+            // Future: Toggle speaker
           },
         ),
       ],
@@ -305,6 +353,11 @@ class _CallScreenState extends State<CallScreen> {
 
   @override
   void dispose() {
+    print('🗑️ CallScreen dispose()');
+    _isDisposed = true;
+
+    NotificationService().onCallEndedFromNotification = null;
+
     if (_webrtcService.callState != CallState.idle &&
         _webrtcService.callState != CallState.ended) {
       _callEndTime = DateTime.now();
@@ -312,6 +365,10 @@ class _CallScreenState extends State<CallScreen> {
       _saveCallHistory();
       _webrtcService.endCall();
     }
+
+    _localRenderer.dispose();
+    _remoteRenderer.dispose();
+
     super.dispose();
   }
 }
