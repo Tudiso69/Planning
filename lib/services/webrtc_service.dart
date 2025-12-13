@@ -1,28 +1,33 @@
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
-import 'notification_service.dart';
 
-enum CallState { idle, connecting, ringing, connected, ended }
+enum CallState {
+  idle,
+  connecting,
+  ringing,
+  connected,
+  ended
+}
 
 class WebRTCService {
   static final WebRTCService _instance = WebRTCService._internal();
   factory WebRTCService() => _instance;
   WebRTCService._internal();
 
-  final NotificationService notificationService = NotificationService();
-
   IO.Socket? _socket;
-  RTCPeerConnection? peerConnection;
+  RTCPeerConnection? _peerConnection;
   MediaStream? _localStream;
   MediaStream? _remoteStream;
-  CallState _callState = CallState.idle;
-  String? currentCallUserId;
-  Map<String, dynamic>? currentUser;
-  bool _isEnding = false;
 
+  CallState _callState = CallState.idle;
+  String? _currentCallUserId;
+  Map<String, dynamic>? _currentUser;
+
+  // ✅ Statut en ligne
   Set<int> _onlineUserIds = {};
 
+  // Callbacks
   Function(CallState)? onCallStateChanged;
   Function(MediaStream)? onRemoteStream;
   Function(String fromId, String fromName, String fromNumber)? onIncomingCall;
@@ -35,36 +40,36 @@ class WebRTCService {
   Set<int> get onlineUserIds => _onlineUserIds;
   IO.Socket? get socket => _socket;
 
-  final Map<String, dynamic> iceServers = {
+  final Map<String, dynamic> _iceServers = {
     'iceServers': [
       {'urls': 'stun:stun.l.google.com:19302'},
     ]
   };
 
-  final Map<String, dynamic> constraints = {
+  final Map<String, dynamic> _constraints = {
     'mandatory': {},
     'optional': [
       {'DtlsSrtpKeyAgreement': true},
     ],
   };
 
-  final Map<String, dynamic> mediaConstraints = {
+  final Map<String, dynamic> _mediaConstraints = {
     'audio': true,
-    'video': false,
+    'video': false
   };
 
-  Map<String, dynamic>? incomingOffer;
+  Map<String, dynamic>? _incomingOffer;
 
   Future<void> connect({
     required String serverUrl,
     required Map<String, dynamic> user,
     String? token,
   }) async {
-    print('🔌 CONNEXION WEBRTC');
-    print('📡 URL: $serverUrl');
+    print('🔌 === CONNEXION WEBRTC ===');
+    print('🌐 URL: $serverUrl');
     print('👤 User: ${user['id']} - ${user['nom']}');
 
-    currentUser = user;
+    _currentUser = user;
 
     _socket = IO.io(serverUrl, <String, dynamic>{
       'transports': ['websocket'],
@@ -78,7 +83,8 @@ class WebRTCService {
 
     _socket!.on('connect', (_) {
       print('✅ Socket connecté !');
-      print('🆔 Socket ID: ${_socket!.id}');
+      print('📡 Socket ID: ${_socket!.id}');
+
       _socket!.emit('register', {
         'userId': user['id'],
         'token': token,
@@ -88,7 +94,7 @@ class WebRTCService {
     _socket!.on('disconnect', (_) {
       print('❌ Socket déconnecté');
       _onlineUserIds.clear();
-      notifyOnlineUsersChanged();
+      _notifyOnlineUsersChanged();
     });
 
     _socket!.on('connect_error', (error) {
@@ -99,25 +105,27 @@ class WebRTCService {
       print('✅ Enregistrement confirmé: $data');
     });
 
+    // ✅ AMÉLIORATION: Meilleure gestion des mises à jour de statut
     _socket!.on('users_status_update', (data) {
-      print('📡 BROADCAST STATUT REÇU');
+      print('👥 === BROADCAST STATUT REÇU ===');
       print('📦 Data complète: $data');
 
       try {
         if (data == null) {
-          print('⚠️ Data est null');
+          print('⚠️  Data est null');
           return;
         }
 
         if (data is Map) {
           final onlineIdsData = data['onlineUserIds'];
-          print('👥 onlineUserIds dans data: $onlineIdsData');
+          print('🆔 onlineUserIds dans data: $onlineIdsData');
 
           if (onlineIdsData == null) {
-            print('⚠️ onlineUserIds est null');
+            print('⚠️  onlineUserIds est null');
             return;
           }
 
+          // ✅ Conversion robuste
           final List<int> newOnlineIds = [];
           if (onlineIdsData is List) {
             for (var id in onlineIdsData) {
@@ -133,11 +141,13 @@ class WebRTCService {
 
           _onlineUserIds = newOnlineIds.toSet();
           print('✅ ${_onlineUserIds.length} users en ligne mis à jour');
-          print('📋 Liste des IDs: $_onlineUserIds');
+          print('🆔 Liste des IDs: $_onlineUserIds');
 
-          notifyOnlineUsersChanged();
+          // ✅ Notifier les listeners
+          _notifyOnlineUsersChanged();
+
         } else {
-          print('⚠️ Data n\'est pas une Map: ${data.runtimeType}');
+          print('⚠️  Data n\'est pas une Map: ${data.runtimeType}');
         }
       } catch (e, stackTrace) {
         print('❌ Erreur parsing users online: $e');
@@ -147,15 +157,9 @@ class WebRTCService {
 
     _socket!.on('incoming_call', (data) async {
       print('📞 Appel entrant de ${data['fromName']}');
-      currentCallUserId = data['from'].toString();
-      updateCallState(CallState.ringing);
-      incomingOffer = data['offer'];
-
-      await notificationService.showIncomingCallNotification(
-        callerId: data['from'].toString(),
-        callerName: data['fromName'],
-        callerNumber: data['fromNumber'],
-      );
+      _currentCallUserId = data['from'].toString();
+      _updateCallState(CallState.ringing);
+      _incomingOffer = data['offer'];
 
       if (onIncomingCall != null) {
         onIncomingCall!(
@@ -168,39 +172,41 @@ class WebRTCService {
 
     _socket!.on('call_answered', (data) async {
       print('✅ Appel accepté');
-      await handleAnswer(data['answer']);
+      await _handleAnswer(data['answer']);
     });
 
     _socket!.on('call_rejected', (_) {
       print('❌ Appel rejeté');
-      endCall();
+      _endCall();
     });
 
     _socket!.on('call_ended', (_) {
       print('📴 Appel terminé par l\'autre partie');
-      endCall();
+      _endCall();
     });
 
     _socket!.on('ice_candidate', (data) {
-      addIceCandidate(data['candidate']);
+      _addIceCandidate(data['candidate']);
     });
 
     _socket!.on('call_failed', (data) {
-      print('⚠️ Échec appel: ${data['message']}');
-      endCall();
+      print('❌ Échec appel: ${data['message']}');
+      _endCall();
     });
   }
 
-  void notifyOnlineUsersChanged() {
+  // ✅ AMÉLIORATION: Méthode dédiée pour notifier les changements
+  void _notifyOnlineUsersChanged() {
     if (onOnlineUsersChanged != null) {
-      print('🔔 Notification des listeners...');
+      print('📢 Notification des listeners...');
       onOnlineUsersChanged!(_onlineUserIds);
       print('✅ Listeners notifiés');
     } else {
-      print('⚠️ Aucun listener enregistré');
+      print('⚠️  Aucun listener enregistré');
     }
   }
 
+  // ✅ Vérifier si un utilisateur est en ligne
   bool isUserOnline(int userId) {
     final isOnline = _onlineUserIds.contains(userId);
     print('🔍 User $userId en ligne ? $isOnline');
@@ -213,128 +219,81 @@ class WebRTCService {
     }
 
     print('📞 Appel vers $toUserId');
-    currentCallUserId = toUserId;
-    updateCallState(CallState.connecting);
+    _currentCallUserId = toUserId;
+    _updateCallState(CallState.connecting);
 
     await _createPeerConnection();
 
-    RTCSessionDescription offer = await peerConnection!.createOffer();
-    await peerConnection!.setLocalDescription(offer);
+    RTCSessionDescription offer = await _peerConnection!.createOffer();
+    await _peerConnection!.setLocalDescription(offer);
 
     _socket!.emit('call', {
       'to': toUserId,
       'offer': offer.toMap(),
       'callerInfo': {
-        'id': currentUser!['id'],
-        'numero': currentUser!['numero'],
-        'nom': '${currentUser!['nom']} ${currentUser!['prenom'] ?? ''}'.trim(),
+        'id': _currentUser!['id'],
+        'numero': _currentUser!['numero'],
+        'nom': '${_currentUser!['nom']} ${_currentUser!['prenom'] ?? ''}'.trim(),
       },
     });
   }
 
   Future<void> answerCall() async {
-    if (incomingOffer == null) {
+    if (_incomingOffer == null) {
       throw Exception('Aucun appel entrant');
     }
 
-    notificationService.cancelCallNotification();
-    print('📞 Acceptation de l\'appel...');
-
-    updateCallState(CallState.connecting);
-
+    print('✅ Acceptation de l\'appel');
+    _updateCallState(CallState.connecting);
     await _createPeerConnection();
 
-    print('🔄 Réception de l\'offre...');
-    await peerConnection!.setRemoteDescription(
+    await _peerConnection!.setRemoteDescription(
       RTCSessionDescription(
-        incomingOffer!['sdp'],
-        incomingOffer!['type'],
+        _incomingOffer!['sdp'],
+        _incomingOffer!['type'],
       ),
     );
 
-    print('📤 Création de la réponse...');
-    RTCSessionDescription answer = await peerConnection!.createAnswer();
-    await peerConnection!.setLocalDescription(answer);
+    RTCSessionDescription answer = await _peerConnection!.createAnswer();
+    await _peerConnection!.setLocalDescription(answer);
 
-    print('📡 Envoi de la réponse au serveur...');
     _socket!.emit('answer', {
-      'to': currentCallUserId,
+      'to': _currentCallUserId,
       'answer': answer.toMap(),
     });
 
-    incomingOffer = null;
-    print('✅ Appel accepté avec succès');
+    _incomingOffer = null;
   }
 
   void rejectCall() {
     print('❌ Rejet de l\'appel');
-    notificationService.cancelCallNotification();
-    _socket!.emit('reject', {'to': currentCallUserId});
-    currentCallUserId = null;
-    incomingOffer = null;
-    updateCallState(CallState.idle);
+    _socket!.emit('reject', {'to': _currentCallUserId});
+    _currentCallUserId = null;
+    _incomingOffer = null;
+    _updateCallState(CallState.idle);
   }
 
   void endCall() {
-    if (_isEnding) {
-      print('⚠️ endCall() déjà en cours, ignoré');
-      return;
+    print('📴 Fin de l\'appel');
+    if (_currentCallUserId != null) {
+      _socket!.emit('end_call', {'to': _currentCallUserId});
     }
-
-    _isEnding = true;
-    print('🔴 Fin de l\'appel...');
-
-    if (currentCallUserId != null) {
-      _socket!.emit('end_call', {'to': currentCallUserId});
-    }
-
     _endCall();
   }
 
-  void _endCall() {
-    print('🧹 Nettoyage des ressources WebRTC...');
-
-    if (_localStream != null) {
-      _localStream!.getTracks().forEach((track) => track.stop());
-      _localStream!.dispose();
-      _localStream = null;
-    }
-
-    if (_remoteStream != null) {
-      _remoteStream!.getTracks().forEach((track) => track.stop());
-      _remoteStream!.dispose();
-      _remoteStream = null;
-    }
-
-    if (peerConnection != null) {
-      peerConnection!.close();
-      peerConnection!.dispose();
-      peerConnection = null;
-    }
-
-    currentCallUserId = null;
-    incomingOffer = null;
-
-    updateCallState(CallState.ended);
-
-    Future.delayed(Duration(seconds: 1), () {
-      updateCallState(CallState.idle);
-      _isEnding = false;
-      print('✅ Nettoyage terminé, prêt pour un nouvel appel');
-    });
-  }
-
   Future<void> _createPeerConnection() async {
-    if (peerConnection != null) {
+    if (_peerConnection != null) {
       print('⚠️ Une peer connection existe déjà, nettoyage...');
-      await peerConnection!.close();
-      peerConnection!.dispose();
-      peerConnection = null;
+      await _peerConnection!.close();
+      _peerConnection!.dispose();
+      _peerConnection = null;
     }
 
     if (_localStream != null) {
       print('⚠️ Un stream local existe déjà, nettoyage...');
-      _localStream!.getTracks().forEach((track) => track.stop());
+      _localStream!.getTracks().forEach((track) {
+        track.stop();
+      });
       _localStream!.dispose();
       _localStream = null;
     }
@@ -345,87 +304,95 @@ class WebRTCService {
     }
 
     print('🎤 Création du nouveau stream audio...');
-    _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
-
-    // ✅ DEBUG : Vérifier que le micro fonctionne
-    _localStream!.getAudioTracks().forEach((track) {
-      print('🎤 DEBUG Audio local:');
-      print('   ID: ${track.id}');
-      print('   Kind: ${track.kind}');
-      print('   Enabled: ${track.enabled}');
-    });
+    _localStream = await navigator.mediaDevices.getUserMedia(_mediaConstraints);
 
     print('📡 Création de la nouvelle peer connection...');
-    peerConnection = await createPeerConnection(iceServers, constraints);
+    _peerConnection = await createPeerConnection(_iceServers, _constraints);
 
-    // ✅ Ajouter les tracks correctement
-    print('➕ Ajout des tracks audio locaux...');
     _localStream!.getTracks().forEach((track) {
-      print('   Track: ${track.kind}, enabled: ${track.enabled}');
-      peerConnection!.addTrack(track, _localStream!);
+      _peerConnection!.addTrack(track, _localStream!);
     });
 
-    peerConnection!.onIceCandidate = (RTCIceCandidate? candidate) {
-      if (candidate != null) {
-        _socket!.emit('ice_candidate', {
-          'to': currentCallUserId,
-          'candidate': candidate.toMap(),
-        });
-      }
+    _peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
+      _socket!.emit('ice_candidate', {
+        'to': _currentCallUserId,
+        'candidate': candidate.toMap(),
+      });
     };
 
-    // ✅ Améliorer la gestion du track distant
-    peerConnection!.onTrack = (RTCTrackEvent event) {
-      print('🔊 Track distant reçu: ${event.track.kind}');
-
+    _peerConnection!.onTrack = (RTCTrackEvent event) {
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams[0];
-
-        print('   Stream distant: ${_remoteStream!.id}');
-        print('   Audio tracks: ${_remoteStream!.getAudioTracks().length}');
-
-        // ✅ S'assurer que les tracks audio sont activés
-        _remoteStream!.getAudioTracks().forEach((track) {
-          track.enabled = true;
-          print('   ✅ Track audio activé: ${track.id}');
-        });
-
         if (onRemoteStream != null) {
           onRemoteStream!(_remoteStream!);
         }
-
-        updateCallState(CallState.connected);
+        _updateCallState(CallState.connected);
       }
     };
 
-    peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
-      print('🔌 État connexion: $state');
-
+    _peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
+      print('📡 État connexion: $state');
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-        updateCallState(CallState.connected);
+        _updateCallState(CallState.connected);
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
-        endCall();
+        _endCall();
       }
     };
   }
 
-  Future<void> handleAnswer(Map<String, dynamic> answer) async {
-    await peerConnection?.setRemoteDescription(
+  Future<void> _handleAnswer(Map<String, dynamic> answer) async {
+    await _peerConnection?.setRemoteDescription(
       RTCSessionDescription(answer['sdp'], answer['type']),
     );
   }
 
-  void addIceCandidate(Map<String, dynamic> candidateMap) {
+  void _addIceCandidate(Map<String, dynamic> candidateMap) {
     RTCIceCandidate candidate = RTCIceCandidate(
       candidateMap['candidate'],
       candidateMap['sdpMid'],
       candidateMap['sdpMLineIndex'],
     );
-    peerConnection?.addCandidate(candidate);
+    _peerConnection?.addCandidate(candidate);
   }
 
-  void updateCallState(CallState newState) {
+  void _endCall() {
+    print('🧹 Nettoyage des ressources WebRTC...');
+
+    if (_localStream != null) {
+      _localStream!.getTracks().forEach((track) {
+        track.stop();
+      });
+      _localStream!.dispose();
+      _localStream = null;
+    }
+
+    if (_remoteStream != null) {
+      _remoteStream!.getTracks().forEach((track) {
+        track.stop();
+      });
+      _remoteStream!.dispose();
+      _remoteStream = null;
+    }
+
+    if (_peerConnection != null) {
+      _peerConnection!.close();
+      _peerConnection!.dispose();
+      _peerConnection = null;
+    }
+
+    _currentCallUserId = null;
+    _incomingOffer = null;
+
+    _updateCallState(CallState.ended);
+
+    Future.delayed(Duration(seconds: 1), () {
+      _updateCallState(CallState.idle);
+      print('✅ Nettoyage terminé, prêt pour un nouvel appel');
+    });
+  }
+
+  void _updateCallState(CallState newState) {
     _callState = newState;
     if (onCallStateChanged != null) {
       onCallStateChanged!(newState);
@@ -434,7 +401,7 @@ class WebRTCService {
 
   void dispose() {
     print('🗑️ Dispose WebRTCService');
-    endCall();
+    _endCall();
     _socket?.disconnect();
     _socket?.dispose();
     _onlineUserIds.clear();

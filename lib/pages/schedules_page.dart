@@ -13,7 +13,7 @@ class SchedulesPage extends StatefulWidget {
 }
 
 class _SchedulesPageState extends State<SchedulesPage> {
-  List<dynamic> _schedules = [];
+  List _schedules = [];
   bool _isLoading = false;
   bool _showCalendar = false;
   CalendarFormat _calendarFormat = CalendarFormat.month;
@@ -51,7 +51,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
     }
   }
 
-  List<dynamic> _getEventsForDay(DateTime day) {
+  List _getEventsForDay(DateTime day) {
     return _schedules.where((schedule) {
       final dateDebut = DateTime.parse(schedule['date_debut']);
       final dateFin = DateTime.parse(schedule['date_fin']);
@@ -194,11 +194,11 @@ class _SchedulesPageState extends State<SchedulesPage> {
                                       defaultTextStyle: const TextStyle(fontSize: 14),
                                       weekendTextStyle: const TextStyle(fontSize: 14),
                                     ),
-                                    headerStyle: HeaderStyle(
+                                    headerStyle: const HeaderStyle(
                                       formatButtonVisible: true,
                                       titleCentered: true,
-                                      formatButtonTextStyle: const TextStyle(fontSize: 13),
-                                      titleTextStyle: const TextStyle(
+                                      formatButtonTextStyle: TextStyle(fontSize: 13),
+                                      titleTextStyle: TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -516,267 +516,394 @@ class _SchedulesPageState extends State<SchedulesPage> {
     );
   }
 
+  // ============================================
+  // ✅ FORMULAIRE AMÉLIORÉ (SANS VALEURS PAR DÉFAUT)
+  // ============================================
   void _showAddScheduleDialog({dynamic schedule}) {
     final isEdit = schedule != null;
     final titreController = TextEditingController(text: schedule?['titre']);
     final descriptionController = TextEditingController(text: schedule?['description']);
     final lieuController = TextEditingController(text: schedule?['lieu']);
 
-    DateTime dateDebut = isEdit
-        ? DateTime.parse(schedule['date_debut'])
-        : DateTime.now();
-    DateTime dateFin = isEdit
-        ? DateTime.parse(schedule['date_fin'])
-        : DateTime.now();
-    TimeOfDay heureDebut = isEdit
-        ? _parseTime(schedule['heure_debut'])
-        : const TimeOfDay(hour: 9, minute: 0);
-    TimeOfDay heureFin = isEdit
-        ? _parseTime(schedule['heure_fin'])
-        : const TimeOfDay(hour: 10, minute: 0);
+    // ✅ SUPPRESSION DES VALEURS PAR DÉFAUT
+    DateTime? dateDebut = isEdit ? DateTime.parse(schedule['date_debut']) : null;
+    DateTime? dateFin = isEdit ? DateTime.parse(schedule['date_fin']) : null;
+    TimeOfDay? heureDebut = isEdit ? _parseTime(schedule['heure_debut']) : null;
+    TimeOfDay? heureFin = isEdit ? _parseTime(schedule['heure_fin']) : null;
+
+    String? errorMessage; // Pour afficher les erreurs de validation
 
     showDialog(
       context: context,
       builder: (BuildContext dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              Icon(
-                isEdit ? Icons.edit : Icons.add_circle,
-                color: Colors.cyan.shade600,
-              ),
-              const SizedBox(width: 12),
-              Text(isEdit ? 'Modifier l\'horaire' : 'Nouvel horaire'),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (context, setDialogState) {
+          // ✅ VALIDATION CLIENT AVANT SOUMISSION
+          String? _validateForm() {
+            if (titreController.text.trim().isEmpty) {
+              return '❌ Le titre est requis';
+            }
+            if (dateDebut == null) {
+              return '❌ La date de début est requise';
+            }
+            if (dateFin == null) {
+              return '❌ La date de fin est requise';
+            }
+            if (heureDebut == null) {
+              return '❌ L\'heure de début est requise';
+            }
+            if (heureFin == null) {
+              return '❌ L\'heure de fin est requise';
+            }
+
+            // Vérifier date début dans le passé
+            final now = DateTime.now();
+            final today = DateTime(now.year, now.month, now.day);
+            final dateDebutOnly = DateTime(dateDebut!.year, dateDebut!.month, dateDebut!.day);
+
+            if (dateDebutOnly.isBefore(today)) {
+              return '❌ Impossible de créer un horaire dans le passé';
+            }
+
+            // Si aujourd'hui, vérifier l'heure
+            if (dateDebutOnly.isAtSameMomentAs(today)) {
+              final dateTimeDebut = DateTime(
+                dateDebut!.year,
+                dateDebut!.month,
+                dateDebut!.day,
+                heureDebut!.hour,
+                heureDebut!.minute,
+              );
+              if (dateTimeDebut.isBefore(now) || dateTimeDebut.isAtSameMomentAs(now)) {
+                return '❌ Impossible de créer un horaire pour une heure passée';
+              }
+            }
+
+            // Vérifier date fin >= date début
+            if (dateFin!.isBefore(dateDebut!)) {
+              return '❌ La date de fin doit être après ou égale à la date de début';
+            }
+
+            // Si même jour, vérifier heure fin > heure début
+            final dateDebutDay = DateTime(dateDebut!.year, dateDebut!.month, dateDebut!.day);
+            final dateFinDay = DateTime(dateFin!.year, dateFin!.month, dateFin!.day);
+
+            if (dateDebutDay.isAtSameMomentAs(dateFinDay)) {
+              final minutesDebut = heureDebut!.hour * 60 + heureDebut!.minute;
+              final minutesFin = heureFin!.hour * 60 + heureFin!.minute;
+
+              if (minutesFin <= minutesDebut) {
+                return '❌ L\'heure de fin doit être après l\'heure de début';
+              }
+
+              // Vérifier durée minimale (15 minutes)
+              if (minutesFin - minutesDebut < 15) {
+                return '❌ La durée minimale est de 15 minutes';
+              }
+            }
+
+            return null; // ✅ Tout est OK
+          }
+
+          bool canSubmit = _validateForm() == null;
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Row(
               children: [
-                TextField(
-                  controller: titreController,
-                  decoration: InputDecoration(
-                    labelText: 'Titre *',
-                    prefixIcon: const Icon(Icons.title),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
+                Icon(
+                  isEdit ? Icons.edit : Icons.add_circle,
+                  color: Colors.cyan.shade600,
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: dateDebut,
-                            firstDate: DateTime.now(), // ✅ Bloque dates passées
-                            lastDate: DateTime(2030),
-                          );
-                          if (picked != null) {
-                            setDialogState(() => dateDebut = picked);
-                          }
-                        },
-                        icon: const Icon(Icons.calendar_today, size: 18),
-                        label: Text(
-                          DateFormat('dd/MM/yyyy').format(dateDebut),
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: context,
-                            initialTime: heureDebut,
-                          );
-                          if (picked != null) {
-                            setDialogState(() => heureDebut = picked);
-                          }
-                        },
-                        icon: const Icon(Icons.access_time, size: 18),
-                        label: Text(
-                          heureDebut.format(context),
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: dateFin,
-                            firstDate: dateDebut, // ✅ Date fin >= date début
-                            lastDate: DateTime(2030),
-                          );
-                          if (picked != null) {
-                            setDialogState(() => dateFin = picked);
-                          }
-                        },
-                        icon: const Icon(Icons.calendar_today, size: 18),
-                        label: Text(
-                          DateFormat('dd/MM/yyyy').format(dateFin),
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: context,
-                            initialTime: heureFin,
-                          );
-                          if (picked != null) {
-                            setDialogState(() => heureFin = picked);
-                          }
-                        },
-                        icon: const Icon(Icons.access_time, size: 18),
-                        label: Text(
-                          heureFin.format(context),
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: lieuController,
-                  decoration: InputDecoration(
-                    labelText: 'Lieu',
-                    prefixIcon: const Icon(Icons.location_on),
-                    hintText: 'Ex: Salle 009',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: descriptionController,
-                  decoration: InputDecoration(
-                    labelText: 'Description',
-                    prefixIcon: const Icon(Icons.description),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  maxLines: 3,
-                ),
+                const SizedBox(width: 12),
+                Text(isEdit ? 'Modifier l\'horaire' : 'Nouvel horaire'),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Annuler'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (titreController.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Le titre est requis'),
-                      backgroundColor: Colors.red,
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // ✅ AFFICHAGE DES ERREURS
+                  if (errorMessage != null)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              errorMessage!,
+                              style: TextStyle(
+                                color: Colors.red.shade700,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+
+                  // Titre
+                  TextField(
+                    controller: titreController,
+                    decoration: InputDecoration(
+                      labelText: 'Titre *',
+                      prefixIcon: const Icon(Icons.title),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      errorText: titreController.text.isEmpty ? 'Requis' : null,
+                    ),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Date et Heure de début
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: dateDebut ?? DateTime.now(),
+                              firstDate: DateTime.now(),
+                              lastDate: DateTime(2030),
+                            );
+                            if (picked != null) {
+                              setDialogState(() {
+                                dateDebut = picked;
+                                // Si date fin < date début, ajuster
+                                if (dateFin != null && dateFin!.isBefore(picked)) {
+                                  dateFin = picked;
+                                }
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_today, size: 18),
+                          label: Text(
+                            dateDebut != null
+                                ? DateFormat('dd/MM/yyyy').format(dateDebut!)
+                                : 'Date début *',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: dateDebut == null ? Colors.red : null,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            side: BorderSide(
+                              color: dateDebut == null ? Colors.red : Colors.grey,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: context,
+                              initialTime: heureDebut ?? TimeOfDay.now(),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => heureDebut = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.access_time, size: 18),
+                          label: Text(
+                            heureDebut != null
+                                ? heureDebut!.format(context)
+                                : 'Heure *',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: heureDebut == null ? Colors.red : null,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            side: BorderSide(
+                              color: heureDebut == null ? Colors.red : Colors.grey,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Date et Heure de fin
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: dateFin ?? dateDebut ?? DateTime.now(),
+                              firstDate: dateDebut ?? DateTime.now(),
+                              lastDate: DateTime(2030),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => dateFin = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_today, size: 18),
+                          label: Text(
+                            dateFin != null
+                                ? DateFormat('dd/MM/yyyy').format(dateFin!)
+                                : 'Date fin *',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: dateFin == null ? Colors.red : null,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            side: BorderSide(
+                              color: dateFin == null ? Colors.red : Colors.grey,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: context,
+                              initialTime: heureFin ?? TimeOfDay.now(),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => heureFin = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.access_time, size: 18),
+                          label: Text(
+                            heureFin != null ? heureFin!.format(context) : 'Heure *',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: heureFin == null ? Colors.red : null,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            side: BorderSide(
+                              color: heureFin == null ? Colors.red : Colors.grey,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Lieu
+                  TextField(
+                    controller: lieuController,
+                    decoration: InputDecoration(
+                      labelText: 'Lieu',
+                      prefixIcon: const Icon(Icons.location_on),
+                      hintText: 'Ex: Salle 009',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Description
+                  TextField(
+                    controller: descriptionController,
+                    decoration: InputDecoration(
+                      labelText: 'Description',
+                      prefixIcon: const Icon(Icons.description),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    maxLines: 3,
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Annuler'),
+              ),
+              ElevatedButton(
+                onPressed: canSubmit
+                    ? () async {
+                  final validationError = _validateForm();
+                  if (validationError != null) {
+                    setDialogState(() => errorMessage = validationError);
+                    return;
+                  }
+
+                  Navigator.pop(dialogContext);
+
+                  final data = {
+                    'titre': titreController.text.trim(),
+                    'description': descriptionController.text.trim(),
+                    'lieu': lieuController.text.trim(),
+                    'date_debut': dateDebut!.toIso8601String().split('T')[0],
+                    'date_fin': dateFin!.toIso8601String().split('T')[0],
+                    'heure_debut':
+                    '${heureDebut!.hour.toString().padLeft(2, '0')}:${heureDebut!.minute.toString().padLeft(2, '0')}',
+                    'heure_fin':
+                    '${heureFin!.hour.toString().padLeft(2, '0')}:${heureFin!.minute.toString().padLeft(2, '0')}',
+                  };
+
+                  final result = isEdit
+                      ? await ApiService.updateSchedule(schedule['id'], data)
+                      : await ApiService.createSchedule(
+                    titre: data['titre']!,
+                    description: data['description'],
+                    dateDebut: dateDebut!,
+                    dateFin: dateFin!,
+                    heureDebut: data['heure_debut']!,
+                    heureFin: data['heure_fin']!,
+                    lieu: data['lieu'],
                   );
-                  return;
-                }
 
-                Navigator.pop(dialogContext);
-
-                // ✅ LOGS AJOUTÉS
-                print('\n🚀 === SOUMISSION SCHEDULE ===');
-                print('📝 Titre: ${titreController.text.trim()}');
-                print('📅 Date début: $dateDebut');
-                print('📅 Date fin: $dateFin');
-                print('🕐 Heure début: ${heureDebut.format(context)}');
-                print('🕐 Heure fin: ${heureFin.format(context)}');
-
-                final data = {
-                  'titre': titreController.text.trim(),
-                  'description': descriptionController.text.trim(),
-                  'lieu': lieuController.text.trim(),
-                  'date_debut': dateDebut.toIso8601String().split('T')[0],
-                  'date_fin': dateFin.toIso8601String().split('T')[0],
-                  'heure_debut': '${heureDebut.hour.toString().padLeft(2, '0')}:${heureDebut.minute.toString().padLeft(2, '0')}',
-                  'heure_fin': '${heureFin.hour.toString().padLeft(2, '0')}:${heureFin.minute.toString().padLeft(2, '0')}',
-                };
-
-                print('📦 Data envoyée: $data');
-
-                final result = isEdit
-                    ? await ApiService.updateSchedule(schedule['id'], data)
-                    : await ApiService.createSchedule(
-                  titre: data['titre']!,
-                  description: data['description'],
-                  dateDebut: dateDebut,
-                  dateFin: dateFin,
-                  heureDebut: data['heure_debut']!,
-                  heureFin: data['heure_fin']!,
-                  lieu: data['lieu'],
-                );
-
-                print('📬 === RÉSULTAT COMPLET ===');
-                print(result);
-                print('Success: ${result['success']}');
-                print('Message: ${result['message']}');
-
-                if (mounted) {
-                  if (result['success']) {
-                    print('✅ SUCCESS: Schedule ${isEdit ? "modifié" : "créé"}');
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(isEdit ? 'Horaire modifié' : 'Horaire créé'),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
-                    print('🔄 Rechargement de la liste...');
-                    _loadSchedules();
-                  } else {
-                    print('❌ ERREUR: ${result['message']}');
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(result['message'] ?? 'Erreur inconnue'),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
+                  if (mounted) {
+                    if (result['success']) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(isEdit ? 'Horaire modifié ✅' : 'Horaire créé ✅'),
+                          backgroundColor: Colors.green,
+                        ),
+                      );
+                      _loadSchedules();
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(result['message'] ?? 'Erreur inconnue'),
+                          backgroundColor: Colors.red,
+                          duration: const Duration(seconds: 4),
+                        ),
+                      );
+                    }
                   }
                 }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.cyan.shade600,
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: canSubmit ? Colors.cyan.shade600 : Colors.grey,
+                ),
+                child: Text(isEdit ? 'Modifier' : 'Créer'),
               ),
-              child: Text(isEdit ? 'Modifier' : 'Créer'),
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -787,7 +914,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
   }
 
   Future<void> _deleteSchedule(int scheduleId) async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -816,25 +943,18 @@ class _SchedulesPageState extends State<SchedulesPage> {
     );
 
     if (confirm == true) {
-      print('\n🗑️ === SUPPRESSION SCHEDULE ===');
-      print('🆔 ID: $scheduleId');
-
       final result = await ApiService.deleteSchedule(scheduleId);
-
-      print('📬 Résultat suppression: $result');
 
       if (mounted) {
         if (result['success']) {
-          print('✅ Schedule supprimé');
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Horaire supprimé'),
+              content: Text('Horaire supprimé ✅'),
               backgroundColor: Colors.green,
             ),
           );
           _loadSchedules();
         } else {
-          print('❌ Erreur suppression: ${result['message']}');
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(result['message'] ?? 'Erreur'),

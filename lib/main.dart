@@ -11,22 +11,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'pages/settings_page.dart';
-import 'services/notification_service.dart';
-import 'package:firebase_core/firebase_core.dart'; // ✅ AJOUT
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // ✅ AJOUT : Initialiser Firebase
-  await Firebase.initializeApp();
-  print('🔥 Firebase initialisé');
-
-  // ✅ AJOUT : Initialiser le service de notifications
-  await NotificationService().initialize();
-  print('🔔 NotificationService initialisé');
-
   await ApiService.initializeServerUrl();
-
   runApp(const MyApp());
 }
 
@@ -53,21 +41,24 @@ Future<String> getServerUrl() async {
     final androidInfo = await deviceInfo.androidInfo;
     final isEmulator = !androidInfo.isPhysicalDevice;
 
+    // ✅ FORCER LA MÊME IP POUR TOUT LE MONDE
     final config = await ApiService.getCurrentServerConfig();
-    String ip = config['ip'] ?? '192.168.46.79';
+    String ip = config['ip'] ?? '192.168.46.79'; // IP réelle de votre PC
 
-    if (isEmulator) {
-      ip = '10.0.2.2';
-    }
+    // ⚠️ COMMENTER CES LIGNES QUI CAUSENT LE PROBLÈME
+    // if (isEmulator) {
+    //   ip = '10.0.2.2';
+    // }
 
     final port = config['port'] ?? '3000';
     final url = 'http://$ip:$port';
-    print('📱 Device type: ${isEmulator ? 'Émulateur' : 'Physique'}');
-    print('📡 URL WebRTC: $url');
+    print('📱 Device type: ${isEmulator ? "Émulateur" : "Physique"}');
+    print('🌐 URL WebRTC: $url');
     return url;
   }
   return 'http://localhost:3000';
 }
+
 
 class AuthChecker extends StatefulWidget {
   const AuthChecker({super.key});
@@ -80,10 +71,10 @@ class _AuthCheckerState extends State<AuthChecker> {
   @override
   void initState() {
     super.initState();
-    checkAuth();
+    _checkAuth();
   }
 
-  Future<void> checkAuth() async {
+  Future<void> _checkAuth() async {
     final isLoggedIn = await ApiService.isLoggedIn();
     if (mounted) {
       Navigator.of(context).pushReplacement(
@@ -112,61 +103,61 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  Map<String, dynamic>? user;
-  late final WebRTCService webrtcService;
-  Set<int> globalOnlineUserIds = {};
+  Map<String, dynamic>? _user;
+  late final WebRTCService _webrtcService;
+  Set<int> _globalOnlineUserIds = {};
 
   @override
   void initState() {
     super.initState();
-    webrtcService = WebRTCService();
-    loadUser();
-    setupWebRTC();
+    _webrtcService = WebRTCService();
+    _loadUser();
+    _setupWebRTC();
   }
 
-  Future<void> loadUser() async {
+  Future<void> _loadUser() async {
     final user = await ApiService.getUser();
     if (mounted) {
       setState(() {
-        this.user = user;
+        _user = user;
       });
     }
   }
 
-  Future<void> setupWebRTC() async {
+  Future<void> _setupWebRTC() async {
     final user = await ApiService.getUser();
     final token = await ApiService.getToken();
 
     if (user != null) {
       final serverUrl = await getServerUrl();
 
-      print('🔧 Initialisation WebRTC...');
-      print('📡 URL: $serverUrl');
+      print('🔌 Initialisation WebRTC...');
+      print('🌐 URL: $serverUrl');
       print('👤 User: ${user['id']} - ${user['nom']}');
 
-      await webrtcService.connect(
+      await _webrtcService.connect(
         serverUrl: serverUrl,
         user: user,
         token: token,
       );
 
-      webrtcService.onOnlineUsersChanged = (Set<int> onlineIds) {
-        print('🔄 CALLBACK GLOBAL (HOMEPAGE) DÉCLENCHÉ');
+      _webrtcService.onOnlineUsersChanged = (Set<int> onlineIds) {
+        print('🔔 === CALLBACK GLOBAL HOMEPAGE DÉCLENCHÉ ===');
         print('👥 IDs en ligne: $onlineIds');
         print('📊 Nombre: ${onlineIds.length}');
 
         if (mounted) {
           setState(() {
-            globalOnlineUserIds = onlineIds;
+            _globalOnlineUserIds = onlineIds;
           });
           print('✅ État global HomePage mis à jour');
         }
       };
 
-      webrtcService.onIncomingCall = (fromId, fromName, fromNumber) async {
-        NotificationService().cancelCallNotification();
+      print('✅ WebRTC initialisé + Callback global enregistré');
 
-        final result = await showDialog<bool>(
+      _webrtcService.onIncomingCall = (fromId, fromName, fromNumber) {
+        showDialog(
           context: context,
           barrierDismissible: false,
           builder: (context) => AlertDialog(
@@ -183,11 +174,7 @@ class _HomePageState extends State<HomePage> {
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.person,
-                  size: 60,
-                  color: Colors.cyan.shade600,
-                ),
+                Icon(Icons.person, size: 60, color: Colors.cyan.shade600),
                 SizedBox(height: 16),
                 Text(
                   fromName,
@@ -209,7 +196,8 @@ class _HomePageState extends State<HomePage> {
             actions: [
               TextButton(
                 onPressed: () {
-                  Navigator.pop(context, false);
+                  _webrtcService.rejectCall();
+                  Navigator.pop(context);
                 },
                 style: TextButton.styleFrom(
                   foregroundColor: Colors.red,
@@ -218,7 +206,17 @@ class _HomePageState extends State<HomePage> {
               ),
               ElevatedButton(
                 onPressed: () {
-                  Navigator.pop(context, true);
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => CallScreen(
+                        webrtcService: _webrtcService,
+                        destinationName: fromName,
+                        isIncoming: true,
+                      ),
+                    ),
+                  );
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.green,
@@ -228,40 +226,11 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         );
-
-        if (result == true) {
-          print('✅ Appel accepté depuis le popup');
-
-          try {
-            await webrtcService.answerCall();
-
-            if (mounted) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => CallScreen(
-                    webrtcService: webrtcService,
-                    destinationUserId: fromId,
-                    destinationName: fromName,
-                    isIncoming: true,
-                  ),
-                ),
-              );
-            }
-          } catch (e) {
-            print('❌ Erreur acceptation appel: $e');
-          }
-        } else {
-          print('❌ Appel refusé depuis le popup');
-          webrtcService.rejectCall();
-        }
       };
-
-      print('✅ WebRTC initialisé + Callback global enregistré');
     }
   }
 
-  void showSettingsMenu(BuildContext context) {
+  void _showSettingsMenu(BuildContext context) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -349,7 +318,7 @@ class _HomePageState extends State<HomePage> {
                 trailing: Icon(Icons.arrow_forward_ios, size: 16, color: Colors.red),
                 onTap: () {
                   Navigator.pop(context);
-                  confirmLogout();
+                  _confirmLogout();
                 },
               ),
               SizedBox(height: 20),
@@ -360,7 +329,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  void confirmLogout() {
+  void _confirmLogout() {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -383,7 +352,7 @@ class _HomePageState extends State<HomePage> {
           ElevatedButton(
             onPressed: () {
               Navigator.pop(context);
-              logout();
+              _logout();
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
@@ -396,8 +365,8 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> logout() async {
-    webrtcService.dispose();
+  Future<void> _logout() async {
+    _webrtcService.dispose();
     await ApiService.logout();
     if (mounted) {
       Navigator.of(context).pushReplacement(
@@ -468,7 +437,7 @@ class _HomePageState extends State<HomePage> {
                             ),
                             child: Center(
                               child: Text(
-                                user?['nom']?[0]?.toUpperCase() ?? 'U',
+                                _user?['nom']?[0]?.toUpperCase() ?? 'U',
                                 style: const TextStyle(
                                   fontSize: 32,
                                   fontWeight: FontWeight.bold,
@@ -502,8 +471,7 @@ class _HomePageState extends State<HomePage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                               decoration: BoxDecoration(
                                 color: Colors.white.withOpacity(0.2),
                                 borderRadius: BorderRadius.circular(8),
@@ -513,7 +481,7 @@ class _HomePageState extends State<HomePage> {
                                 ),
                               ),
                               child: Text(
-                                user?['numero'] ?? 'Chargement...',
+                                _user?['numero'] ?? 'Chargement...',
                                 style: const TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
@@ -524,9 +492,8 @@ class _HomePageState extends State<HomePage> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              user != null
-                                  ? '${user!['nom']} ${user!['prenom'] ?? ''}'
-                                  .trim()
+                              _user != null
+                                  ? '${_user!['nom']} ${_user!['prenom'] ?? ''}'.trim()
                                   : '',
                               style: TextStyle(
                                 fontSize: 15,
@@ -541,7 +508,7 @@ class _HomePageState extends State<HomePage> {
                                 ],
                               ),
                             ),
-                            if (user?['fonction'] != null)
+                            if (_user?['fonction'] != null)
                               Padding(
                                 padding: const EdgeInsets.only(top: 6),
                                 child: Row(
@@ -561,7 +528,7 @@ class _HomePageState extends State<HomePage> {
                                     const SizedBox(width: 6),
                                     Flexible(
                                       child: Text(
-                                        user!['fonction'],
+                                        _user!['fonction'],
                                         style: TextStyle(
                                           fontSize: 14,
                                           color: Colors.amber.shade100.withOpacity(1),
@@ -582,7 +549,9 @@ class _HomePageState extends State<HomePage> {
                           shape: BoxShape.circle,
                         ),
                         child: IconButton(
-                          onPressed: () => showSettingsMenu(context),
+                          onPressed: () {
+                            _showSettingsMenu(context);
+                          },
                           icon: const Icon(
                             Icons.settings,
                             color: Colors.white,
@@ -630,7 +599,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   Tab(
                     icon: Icon(Icons.contacts, size: 24),
-                    text: 'Contacts',
+                    text: 'Contactes',
                     height: 70,
                   ),
                   Tab(
@@ -644,8 +613,8 @@ class _HomePageState extends State<HomePage> {
             Expanded(
               child: TabBarView(
                 children: [
-                  SchedulesPage(userRole: user?['role']),
-                  ContactsPage(webrtcService: webrtcService),
+                  SchedulesPage(userRole: _user?['role']),
+                  ContactsPage(webrtcService: _webrtcService),
                   HistoryPage(),
                 ],
               ),
