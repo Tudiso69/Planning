@@ -20,6 +20,9 @@ class _SchedulesPageState extends State<SchedulesPage> {
   DateTime _focusedDay = DateTime.now();
   DateTime? _selectedDay;
   Set<int> _expandedSchedules = {};
+  String _formatTimeTo24h(TimeOfDay time) {
+    return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+  }
 
   @override
   void initState() {
@@ -721,7 +724,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                           icon: const Icon(Icons.access_time, size: 18),
                           label: Text(
                             heureDebut != null
-                                ? heureDebut!.format(context)
+                                ? _formatTimeTo24h(heureDebut!)  // ✅ Toujours 24h
                                 : 'Heure *',
                             style: TextStyle(
                               fontSize: 13,
@@ -788,7 +791,8 @@ class _SchedulesPageState extends State<SchedulesPage> {
                           },
                           icon: const Icon(Icons.access_time, size: 18),
                           label: Text(
-                            heureFin != null ? heureFin!.format(context) : 'Heure *',
+                            heureFin != null ? _formatTimeTo24h(heureFin!)  // ✅ Ici aussi
+                            : 'Heure *',
                             style: TextStyle(
                               fontSize: 13,
                               color: heureFin == null ? Colors.red : null,

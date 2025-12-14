@@ -2,32 +2,24 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 
-enum CallState {
-  idle,
-  connecting,
-  ringing,
-  connected,
-  ended
-}
+enum CallState { idle, connecting, ringing, connected, ended }
 
 class WebRTCService {
   static final WebRTCService _instance = WebRTCService._internal();
   factory WebRTCService() => _instance;
   WebRTCService._internal();
+  static WebRTCService get instance => _instance;
 
   IO.Socket? _socket;
   RTCPeerConnection? _peerConnection;
   MediaStream? _localStream;
   MediaStream? _remoteStream;
-
   CallState _callState = CallState.idle;
   String? _currentCallUserId;
   Map<String, dynamic>? _currentUser;
 
-  // ✅ Statut en ligne
   Set<int> _onlineUserIds = {};
 
-  // Callbacks
   Function(CallState)? onCallStateChanged;
   Function(MediaStream)? onRemoteStream;
   Function(String fromId, String fromName, String fromNumber)? onIncomingCall;
@@ -40,9 +32,12 @@ class WebRTCService {
   Set<int> get onlineUserIds => _onlineUserIds;
   IO.Socket? get socket => _socket;
 
+  // ✅ Serveurs STUN améliorés
   final Map<String, dynamic> _iceServers = {
     'iceServers': [
       {'urls': 'stun:stun.l.google.com:19302'},
+      {'urls': 'stun:stun1.l.google.com:19302'},
+      {'urls': 'stun:stun2.l.google.com:19302'},
     ]
   };
 
@@ -71,7 +66,7 @@ class WebRTCService {
 
     _currentUser = user;
 
-    _socket = IO.io(serverUrl, <String, dynamic>{
+    _socket = IO.io(serverUrl, {
       'transports': ['websocket'],
       'autoConnect': false,
       'reconnection': true,
@@ -84,7 +79,6 @@ class WebRTCService {
     _socket!.on('connect', (_) {
       print('✅ Socket connecté !');
       print('📡 Socket ID: ${_socket!.id}');
-
       _socket!.emit('register', {
         'userId': user['id'],
         'token': token,
@@ -105,27 +99,15 @@ class WebRTCService {
       print('✅ Enregistrement confirmé: $data');
     });
 
-    // ✅ AMÉLIORATION: Meilleure gestion des mises à jour de statut
     _socket!.on('users_status_update', (data) {
       print('👥 === BROADCAST STATUT REÇU ===');
-      print('📦 Data complète: $data');
-
       try {
-        if (data == null) {
-          print('⚠️  Data est null');
-          return;
-        }
+        if (data == null) return;
 
         if (data is Map) {
           final onlineIdsData = data['onlineUserIds'];
-          print('🆔 onlineUserIds dans data: $onlineIdsData');
+          if (onlineIdsData == null) return;
 
-          if (onlineIdsData == null) {
-            print('⚠️  onlineUserIds est null');
-            return;
-          }
-
-          // ✅ Conversion robuste
           final List<int> newOnlineIds = [];
           if (onlineIdsData is List) {
             for (var id in onlineIdsData) {
@@ -141,13 +123,7 @@ class WebRTCService {
 
           _onlineUserIds = newOnlineIds.toSet();
           print('✅ ${_onlineUserIds.length} users en ligne mis à jour');
-          print('🆔 Liste des IDs: $_onlineUserIds');
-
-          // ✅ Notifier les listeners
           _notifyOnlineUsersChanged();
-
-        } else {
-          print('⚠️  Data n\'est pas une Map: ${data.runtimeType}');
         }
       } catch (e, stackTrace) {
         print('❌ Erreur parsing users online: $e');
@@ -155,9 +131,10 @@ class WebRTCService {
       }
     });
 
+    // ✅ CORRECTION: Stocker l'ID de l'appelant pour pouvoir répondre proprement
     _socket!.on('incoming_call', (data) async {
       print('📞 Appel entrant de ${data['fromName']}');
-      _currentCallUserId = data['from'].toString();
+      _currentCallUserId = data['from'].toString(); // ✅ STOCKÉ ICI
       _updateCallState(CallState.ringing);
       _incomingOffer = data['offer'];
 
@@ -195,22 +172,14 @@ class WebRTCService {
     });
   }
 
-  // ✅ AMÉLIORATION: Méthode dédiée pour notifier les changements
   void _notifyOnlineUsersChanged() {
     if (onOnlineUsersChanged != null) {
-      print('📢 Notification des listeners...');
       onOnlineUsersChanged!(_onlineUserIds);
-      print('✅ Listeners notifiés');
-    } else {
-      print('⚠️  Aucun listener enregistré');
     }
   }
 
-  // ✅ Vérifier si un utilisateur est en ligne
   bool isUserOnline(int userId) {
-    final isOnline = _onlineUserIds.contains(userId);
-    print('🔍 User $userId en ligne ? $isOnline');
-    return isOnline;
+    return _onlineUserIds.contains(userId);
   }
 
   Future<void> makeCall(String toUserId) async {
@@ -243,8 +212,10 @@ class WebRTCService {
       throw Exception('Aucun appel entrant');
     }
 
-    print('✅ Acceptation de l\'appel');
+    // ✅ _currentCallUserId est déjà défini dans le listener 'incoming_call'
+    print('✅ Acceptation de l\'appel avec $_currentCallUserId');
     _updateCallState(CallState.connecting);
+
     await _createPeerConnection();
 
     await _peerConnection!.setRemoteDescription(
@@ -330,12 +301,23 @@ class WebRTCService {
       }
     };
 
+    // ✅ AMÉLIORATION: Gestion robuste des erreurs de connexion ICE
+    _peerConnection!.onIceConnectionState = (RTCIceConnectionState state) {
+      print('🧊 État ICE: $state');
+      if (state == RTCIceConnectionState.RTCIceConnectionStateFailed ||
+          state == RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
+        print('❌ La connexion ICE a échoué ou s\'est déconnectée');
+        _endCall();
+      }
+    };
+
     _peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
       print('📡 État connexion: $state');
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _updateCallState(CallState.connected);
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        print('❌ Échec de connexion détecté');
         _endCall();
       }
     };

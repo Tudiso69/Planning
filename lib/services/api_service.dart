@@ -239,6 +239,7 @@ class ApiService {
     required String nom,
     String? prenom,
     required String fonction,
+    String? description,
     String? email,
     String? telephone,
     required String motDePasse,
@@ -252,6 +253,7 @@ class ApiService {
           'nom': nom,
           'prenom': prenom,
           'fonction': fonction,
+          'description': description, // 🆕 Ajout
           'email': email,
           'telephone': telephone,
           'mot_de_passe': motDePasse,

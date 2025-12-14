@@ -19,6 +19,7 @@ class _LoginPageState extends State<LoginPage> {
   final _fonctionController = TextEditingController();
   final _emailController = TextEditingController();
   final _telephoneController = TextEditingController();
+  final _descriptionController = TextEditingController();
 
   bool _isLogin = true;
   bool _isLoading = false;
@@ -33,6 +34,7 @@ class _LoginPageState extends State<LoginPage> {
     _fonctionController.dispose();
     _emailController.dispose();
     _telephoneController.dispose();
+    _descriptionController.dispose();
     super.dispose();
   }
 
@@ -56,6 +58,7 @@ class _LoginPageState extends State<LoginPage> {
         fonction: _fonctionController.text.trim(),
         email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
         telephone: _telephoneController.text.trim().isEmpty ? null : _telephoneController.text.trim(),
+        description: _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(), // 🆕 Ajout
         motDePasse: _passwordController.text,
       );
     }
@@ -222,6 +225,22 @@ class _LoginPageState extends State<LoginPage> {
                                   }
                                   return null;
                                 },
+                              ),
+                              const SizedBox(height: 16),
+
+                              TextFormField(
+                                controller: _descriptionController,
+                                maxLines: 3,
+                                maxLength: 200,
+                                decoration: InputDecoration(
+                                  labelText: 'Description / Profil',
+                                  hintText: 'Décrivez votre rôle dans l\'entreprise...',
+                                  prefixIcon: const Icon(Icons.description),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  alignLabelWithHint: true,
+                                ),
                               ),
                               const SizedBox(height: 16),
 

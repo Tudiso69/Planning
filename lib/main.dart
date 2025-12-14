@@ -1,4 +1,4 @@
-import 'package:first/pages/history_page.dart';
+import 'pages/history_page.dart';
 import 'package:flutter/material.dart';
 import 'dialpad.dart';
 import 'services/api_service.dart';
@@ -41,45 +41,44 @@ Future<String> getServerUrl() async {
     final androidInfo = await deviceInfo.androidInfo;
     final isEmulator = !androidInfo.isPhysicalDevice;
 
-    // ✅ FORCER LA MÊME IP POUR TOUT LE MONDE
     final config = await ApiService.getCurrentServerConfig();
-    String ip = config['ip'] ?? '192.168.46.79'; // IP réelle de votre PC
+    String ip = config['ip'] ?? "192.168.46.79";
 
-    // ⚠️ COMMENTER CES LIGNES QUI CAUSENT LE PROBLÈME
-    // if (isEmulator) {
-    //   ip = '10.0.2.2';
-    // }
+    if (isEmulator) {
+      ip = "10.0.2.2";
+    }
 
-    final port = config['port'] ?? '3000';
-    final url = 'http://$ip:$port';
-    print('📱 Device type: ${isEmulator ? "Émulateur" : "Physique"}');
-    print('🌐 URL WebRTC: $url');
+    final port = config['port'] ?? "3000";
+    final url = "http://$ip:$port";
+
+    print("Device type: ${isEmulator ? 'Émulateur' : 'Physique'}");
+    print("URL WebRTC: $url");
     return url;
   }
-  return 'http://localhost:3000';
+  return "http://localhost:3000";
 }
-
 
 class AuthChecker extends StatefulWidget {
   const AuthChecker({super.key});
 
   @override
-  State<AuthChecker> createState() => _AuthCheckerState();
+  State<AuthChecker> createState() => AuthCheckerState();
 }
 
-class _AuthCheckerState extends State<AuthChecker> {
+class AuthCheckerState extends State<AuthChecker> {
   @override
   void initState() {
     super.initState();
-    _checkAuth();
+    checkAuth();
   }
 
-  Future<void> _checkAuth() async {
+  Future<void> checkAuth() async {
     final isLoggedIn = await ApiService.isLoggedIn();
     if (mounted) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => isLoggedIn ? const HomePage() : const LoginPage(),
+          builder: (context) =>
+          isLoggedIn ? const HomePage() : const LoginPage(),
         ),
       );
     }
@@ -99,129 +98,117 @@ class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<HomePage> createState() => HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
-  Map<String, dynamic>? _user;
-  late final WebRTCService _webrtcService;
-  Set<int> _globalOnlineUserIds = {};
+class HomePageState extends State<HomePage> {
+  Map<String, dynamic>? user;
+  late final WebRTCService webrtcService;
+  Set<int> globalOnlineUserIds = {};
 
   @override
   void initState() {
     super.initState();
-    _webrtcService = WebRTCService();
-    _loadUser();
-    _setupWebRTC();
+    webrtcService = WebRTCService.instance;
+    loadUser();
+    setupWebRTC();
   }
 
-  Future<void> _loadUser() async {
+  Future<void> loadUser() async {
     final user = await ApiService.getUser();
     if (mounted) {
       setState(() {
-        _user = user;
+        this.user = user;
       });
     }
   }
 
-  Future<void> _setupWebRTC() async {
+  Future<void> setupWebRTC() async {
     final user = await ApiService.getUser();
     final token = await ApiService.getToken();
 
     if (user != null) {
       final serverUrl = await getServerUrl();
+      print("Initialisation WebRTC...");
+      print("URL: $serverUrl");
+      print("User: ${user['id']} - ${user['nom']}");
 
-      print('🔌 Initialisation WebRTC...');
-      print('🌐 URL: $serverUrl');
-      print('👤 User: ${user['id']} - ${user['nom']}');
-
-      await _webrtcService.connect(
+      await webrtcService.connect(
         serverUrl: serverUrl,
         user: user,
         token: token,
       );
 
-      _webrtcService.onOnlineUsersChanged = (Set<int> onlineIds) {
-        print('🔔 === CALLBACK GLOBAL HOMEPAGE DÉCLENCHÉ ===');
-        print('👥 IDs en ligne: $onlineIds');
-        print('📊 Nombre: ${onlineIds.length}');
-
+      webrtcService.onOnlineUsersChanged = (Set<int> onlineIds) {
         if (mounted) {
           setState(() {
-            _globalOnlineUserIds = onlineIds;
+            globalOnlineUserIds = onlineIds;
           });
-          print('✅ État global HomePage mis à jour');
         }
       };
 
-      print('✅ WebRTC initialisé + Callback global enregistré');
+      // ✅ CORRECTION CRITIQUE: Capture du contexte + ajout de destinationUserId
+      webrtcService.onIncomingCall = (fromId, fromName, fromNumber) {
+        final homeContext = context;
 
-      _webrtcService.onIncomingCall = (fromId, fromName, fromNumber) {
         showDialog(
           context: context,
           barrierDismissible: false,
-          builder: (context) => AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
+          builder: (dialogContext) => AlertDialog(
+            shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             title: Row(
               children: [
                 Icon(Icons.call, color: Colors.green.shade600),
-                SizedBox(width: 12),
-                Text('Appel entrant'),
+                const SizedBox(width: 12),
+                const Text("Appel entrant"),
               ],
             ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.person, size: 60, color: Colors.cyan.shade600),
-                SizedBox(height: 16),
-                Text(
-                  fromName,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  fromNumber,
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
+                const SizedBox(height: 16),
+                Text(fromName,
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Text(fromNumber,
+                    style:
+                    TextStyle(fontSize: 16, color: Colors.grey.shade600)),
               ],
             ),
             actions: [
               TextButton(
                 onPressed: () {
-                  _webrtcService.rejectCall();
-                  Navigator.pop(context);
+                  webrtcService.rejectCall();
+                  Navigator.pop(dialogContext);
                 },
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.red,
-                ),
-                child: Text('Refuser'),
+                style: TextButton.styleFrom(foregroundColor: Colors.red),
+                child: const Text("Refuser"),
               ),
               ElevatedButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => CallScreen(
-                        webrtcService: _webrtcService,
-                        destinationName: fromName,
-                        isIncoming: true,
+                onPressed: () async {
+                  Navigator.pop(dialogContext);
+                  await webrtcService.answerCall();
+
+                  if (homeContext.mounted) {
+                    Navigator.push(
+                      homeContext,
+                      MaterialPageRoute(
+                        builder: (context) => CallScreen(
+                          webrtcService: webrtcService,
+                          destinationUserId: fromId, // ✅ CORRECTION CRITIQUE
+                          destinationName: fromName,
+                          isIncoming: true,
+                        ),
                       ),
-                    ),
-                  );
+                    );
+                  }
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green,
-                ),
-                child: Text('Accepter'),
+                style:
+                ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                child: const Text("Accepter"),
               ),
             ],
           ),
@@ -230,13 +217,13 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  void _showSettingsMenu(BuildContext context) {
+  void showSettingsMenu(BuildContext context) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (BuildContext context) {
         return Container(
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
           ),
@@ -246,20 +233,21 @@ class _HomePageState extends State<HomePage> {
               Container(
                 width: 40,
                 height: 4,
-                margin: EdgeInsets.only(top: 12, bottom: 20),
+                margin: const EdgeInsets.only(top: 12, bottom: 20),
                 decoration: BoxDecoration(
                   color: Colors.grey.shade300,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
                   children: [
-                    Icon(Icons.settings, color: Colors.cyan.shade700, size: 28),
-                    SizedBox(width: 12),
-                    Text(
-                      'Paramètres',
+                    Icon(Icons.settings,
+                        color: Colors.cyan.shade700, size: 28),
+                    const SizedBox(width: 12),
+                    const Text(
+                      "Paramètres",
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
@@ -269,37 +257,35 @@ class _HomePageState extends State<HomePage> {
                   ],
                 ),
               ),
-              SizedBox(height: 20),
+              const SizedBox(height: 20),
               ListTile(
                 leading: Container(
-                  padding: EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: Colors.blue.shade50,
                     shape: BoxShape.circle,
                   ),
                   child: Icon(Icons.computer, color: Colors.blue.shade700),
                 ),
-                title: Text(
-                  'Configuration Serveur',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
+                title: const Text(
+                  "Configuration Serveur",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
-                subtitle: Text('Modifier l\'IP du serveur'),
-                trailing: Icon(Icons.arrow_forward_ios, size: 16),
+                subtitle: const Text("Modifier l'IP du serveur"),
+                trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => SettingsPage()),
+                    MaterialPageRoute(
+                        builder: (context) => const SettingsPage()),
                   );
                 },
               ),
-              Divider(height: 1, thickness: 1),
+              const Divider(height: 1, thickness: 1),
               ListTile(
                 leading: Container(
-                  padding: EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: Colors.red.shade50,
                     shape: BoxShape.circle,
@@ -307,21 +293,22 @@ class _HomePageState extends State<HomePage> {
                   child: Icon(Icons.logout, color: Colors.red.shade700),
                 ),
                 title: Text(
-                  'Déconnexion',
+                  "Déconnexion",
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: Colors.red.shade700,
                   ),
                 ),
-                subtitle: Text('Se déconnecter de l\'application'),
-                trailing: Icon(Icons.arrow_forward_ios, size: 16, color: Colors.red),
+                subtitle: const Text("Se déconnecter de l'application"),
+                trailing: const Icon(Icons.arrow_forward_ios,
+                    size: 16, color: Colors.red),
                 onTap: () {
                   Navigator.pop(context);
-                  _confirmLogout();
+                  confirmLogout();
                 },
               ),
-              SizedBox(height: 20),
+              const SizedBox(height: 20),
             ],
           ),
         );
@@ -329,49 +316,46 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  void _confirmLogout() {
+  void confirmLogout() {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
             Icon(Icons.warning, color: Colors.orange.shade700),
-            SizedBox(width: 12),
-            Text('Confirmation'),
+            const SizedBox(width: 12),
+            const Text("Confirmation"),
           ],
         ),
-        content: Text('Voulez-vous vraiment vous déconnecter ?'),
+        content: const Text("Voulez-vous vraiment vous déconnecter ?"),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Annuler'),
+            child: const Text("Annuler"),
           ),
           ElevatedButton(
             onPressed: () {
               Navigator.pop(context);
-              _logout();
+              logout();
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
             ),
-            child: Text('Déconnexion'),
+            child: const Text("Déconnexion"),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _logout() async {
-    _webrtcService.dispose();
+  Future<void> logout() async {
+    webrtcService.dispose();
     await ApiService.logout();
     if (mounted) {
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-      );
+          MaterialPageRoute(builder: (_) => const LoginPage()));
     }
   }
 
@@ -389,10 +373,7 @@ class _HomePageState extends State<HomePage> {
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [
-                    Colors.cyan.shade400,
-                    Colors.cyan.shade600,
-                  ],
+                  colors: [Colors.cyan.shade400, Colors.cyan.shade600],
                 ),
                 boxShadow: [
                   BoxShadow(
@@ -405,7 +386,8 @@ class _HomePageState extends State<HomePage> {
               child: SafeArea(
                 bottom: false,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                  padding:
+                  const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
                   child: Row(
                     children: [
                       Stack(
@@ -419,7 +401,7 @@ class _HomePageState extends State<HomePage> {
                                 end: Alignment.bottomRight,
                                 colors: [
                                   Colors.cyan.shade300,
-                                  Colors.cyan.shade600,
+                                  Colors.cyan.shade600
                                 ],
                               ),
                               shape: BoxShape.circle,
@@ -437,7 +419,7 @@ class _HomePageState extends State<HomePage> {
                             ),
                             child: Center(
                               child: Text(
-                                _user?['nom']?[0]?.toUpperCase() ?? 'U',
+                                user?['nom']?[0]?.toUpperCase() ?? "U",
                                 style: const TextStyle(
                                   fontSize: 32,
                                   fontWeight: FontWeight.bold,
@@ -471,7 +453,8 @@ class _HomePageState extends State<HomePage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 6),
                               decoration: BoxDecoration(
                                 color: Colors.white.withOpacity(0.2),
                                 borderRadius: BorderRadius.circular(8),
@@ -481,7 +464,7 @@ class _HomePageState extends State<HomePage> {
                                 ),
                               ),
                               child: Text(
-                                _user?['numero'] ?? 'Chargement...',
+                                user?['numero'] ?? "Chargement...",
                                 style: const TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
@@ -492,9 +475,10 @@ class _HomePageState extends State<HomePage> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              _user != null
-                                  ? '${_user!['nom']} ${_user!['prenom'] ?? ''}'.trim()
-                                  : '',
+                              user != null
+                                  ? "${user!['nom']} ${user!['prenom'] ?? ''}"
+                                  .trim()
+                                  : "",
                               style: TextStyle(
                                 fontSize: 15,
                                 color: Colors.white70,
@@ -508,7 +492,7 @@ class _HomePageState extends State<HomePage> {
                                 ],
                               ),
                             ),
-                            if (_user?['fonction'] != null)
+                            if (user?['fonction'] != null)
                               Padding(
                                 padding: const EdgeInsets.only(top: 6),
                                 child: Row(
@@ -519,19 +503,17 @@ class _HomePageState extends State<HomePage> {
                                         color: Colors.amber.shade400,
                                         shape: BoxShape.circle,
                                       ),
-                                      child: const Icon(
-                                        Icons.star,
-                                        size: 12,
-                                        color: Colors.white,
-                                      ),
+                                      child: const Icon(Icons.star,
+                                          size: 12, color: Colors.white),
                                     ),
                                     const SizedBox(width: 6),
                                     Flexible(
                                       child: Text(
-                                        _user!['fonction'],
+                                        user!['fonction'],
                                         style: TextStyle(
                                           fontSize: 14,
-                                          color: Colors.amber.shade100.withOpacity(1),
+                                          color: Colors.amber.shade100
+                                              .withOpacity(1),
                                           fontWeight: FontWeight.w600,
                                         ),
                                         overflow: TextOverflow.ellipsis,
@@ -549,15 +531,11 @@ class _HomePageState extends State<HomePage> {
                           shape: BoxShape.circle,
                         ),
                         child: IconButton(
-                          onPressed: () {
-                            _showSettingsMenu(context);
-                          },
-                          icon: const Icon(
-                            Icons.settings,
-                            color: Colors.white,
-                            size: 26,
-                          ),
-                          tooltip: 'Paramètres',
+                          onPressed: () => showSettingsMenu(context),
+                          icon: const Icon(Icons.settings),
+                          color: Colors.white,
+                          iconSize: 26,
+                          tooltip: "Paramètres",
                         ),
                       ),
                     ],
@@ -594,17 +572,17 @@ class _HomePageState extends State<HomePage> {
                 tabs: const [
                   Tab(
                     icon: Icon(Icons.schedule, size: 24),
-                    text: 'Schedules',
+                    text: "Schedules",
                     height: 70,
                   ),
                   Tab(
                     icon: Icon(Icons.contacts, size: 24),
-                    text: 'Contactes',
+                    text: "Contacts",
                     height: 70,
                   ),
                   Tab(
                     icon: Icon(Icons.history, size: 24),
-                    text: 'Historique',
+                    text: "Historique",
                     height: 70,
                   ),
                 ],
@@ -613,9 +591,9 @@ class _HomePageState extends State<HomePage> {
             Expanded(
               child: TabBarView(
                 children: [
-                  SchedulesPage(userRole: _user?['role']),
-                  ContactsPage(webrtcService: _webrtcService),
-                  HistoryPage(),
+                  SchedulesPage(userRole: user?['role']),
+                  ContactsPage(webrtcService: webrtcService),
+                  const HistoryPage(),
                 ],
               ),
             ),
@@ -624,11 +602,5 @@ class _HomePageState extends State<HomePage> {
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    print('🗑️ HomePage dispose');
-    super.dispose();
   }
 }

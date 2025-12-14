@@ -14,12 +14,13 @@ class ContactsPage extends StatefulWidget {
 }
 
 class _ContactsPageState extends State<ContactsPage> {
-  List<dynamic> _contacts = [];
+  List _contacts = [];
   Set<int> _onlineUserIds = {};
   bool _isLoading = false;
   String _searchQuery = '';
   int? _currentUserId;
   Timer? _refreshTimer;
+  int? _expandedContactId; // 🆕 Track la carte étendue
 
   @override
   void initState() {
@@ -42,7 +43,6 @@ class _ContactsPageState extends State<ContactsPage> {
 
   void _setupOnlineStatusRefresh() {
     print('🎧 === Configuration UI Refresh ContactsPage ===');
-
     _onlineUserIds = widget.webrtcService.onlineUserIds;
     print('👥 État initial ContactsPage: ${_onlineUserIds.length} users');
 
@@ -68,7 +68,6 @@ class _ContactsPageState extends State<ContactsPage> {
         timer.cancel();
       }
     });
-
     print('✅ UI Refresh configuré');
   }
 
@@ -103,7 +102,7 @@ class _ContactsPageState extends State<ContactsPage> {
     }
   }
 
-  List<dynamic> get _filteredContacts {
+  List get _filteredContacts {
     var filtered = _contacts.where((contact) {
       return contact['id'] != _currentUserId;
     }).toList();
@@ -142,6 +141,17 @@ class _ContactsPageState extends State<ContactsPage> {
   bool _isUserOnline(dynamic contact) {
     final userId = contact['id'];
     return _onlineUserIds.contains(userId);
+  }
+
+  // 🆕 Toggle expansion
+  void _toggleCardExpansion(int contactId) {
+    setState(() {
+      if (_expandedContactId == contactId) {
+        _expandedContactId = null;
+      } else {
+        _expandedContactId = contactId;
+      }
+    });
   }
 
   @override
@@ -253,6 +263,7 @@ class _ContactsPageState extends State<ContactsPage> {
 
   Widget _buildContactCard(dynamic contact) {
     final isOnline = _isUserOnline(contact);
+    final isExpanded = _expandedContactId == contact['id'];
 
     return Container(
       margin: EdgeInsets.only(bottom: 12),
@@ -267,122 +278,267 @@ class _ContactsPageState extends State<ContactsPage> {
           ),
         ],
       ),
-      child: ListTile(
-        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        leading: Stack(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: Colors.cyan.shade50,
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: Text(
-                  contact['nom'][0].toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.cyan.shade700,
-                  ),
-                ),
-              ),
-            ),
-            if (isOnline)
-              Positioned(
-                right: 2,
-                top: 2,
-                child: Container(
-                  width: 14,
-                  height: 14,
+      child: Column(
+        children: [
+          // 🆕 Partie principale (toujours visible)
+          ListTile(
+            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            leading: Stack(
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
                   decoration: BoxDecoration(
-                    color: Colors.green.shade500,
+                    color: Colors.cyan.shade50,
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: Colors.white,
-                      width: 2,
+                  ),
+                  child: Center(
+                    child: Text(
+                      contact['nom'][0].toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.cyan.shade700,
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
-        ),
-        title: Text(
-          '${contact['nom']} ${contact['prenom'] ?? ''}'.trim(),
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(height: 4),
-            Text(
-              contact['numero'],
+                if (isOnline)
+                  Positioned(
+                    right: 2,
+                    top: 2,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade500,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            title: Text(
+              '${contact['nom']} ${contact['prenom'] ?? ''}'.trim(),
               style: TextStyle(
-                fontSize: 14,
-                color: Colors.cyan.shade700,
-                fontWeight: FontWeight.w600,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
               ),
             ),
-            if (contact['fonction'] != null)
-              Text(
-                contact['fonction'],
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.grey.shade600,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(height: 4),
+                Text(
+                  contact['numero'],
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: Colors.cyan.shade700,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (contact['fonction'] != null)
+                  Padding(
+                    padding: EdgeInsets.only(top: 2),
+                    child: Text(
+                      contact['fonction'],
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: isOnline
+                              ? Colors.green.shade500
+                              : Colors.grey.shade400,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        isOnline ? 'Disponible' : 'Hors ligne',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isOnline
+                              ? Colors.green.shade700
+                              : Colors.grey.shade600,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            trailing: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: isOnline ? Colors.green.shade50 : Colors.grey.shade100,
+                shape: BoxShape.circle,
+              ),
+              child: IconButton(
+                icon: Icon(
+                  Icons.call,
+                  color: isOnline
+                      ? Colors.green.shade700
+                      : Colors.grey.shade500,
+                ),
+                onPressed: isOnline ? () => _makeCall(contact) : null,
+              ),
+            ),
+          ),
+          // 🆕 Bouton d'expansion en bas de la carte
+          InkWell(
+            onTap: () => _toggleCardExpansion(contact['id']),
+            borderRadius: BorderRadius.only(
+              bottomLeft: Radius.circular(16),
+              bottomRight: Radius.circular(16),
+            ),
+            child: Container(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.only(
+                  bottomLeft: Radius.circular(isExpanded ? 0 : 16),
+                  bottomRight: Radius.circular(isExpanded ? 0 : 16),
                 ),
               ),
-            Padding(
-              padding: EdgeInsets.only(top: 4),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: isOnline
-                          ? Colors.green.shade500
-                          : Colors.grey.shade400,
-                      shape: BoxShape.circle,
+                  Text(
+                    isExpanded ? 'Moins de détails' : 'Plus de détails',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.cyan.shade700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   SizedBox(width: 4),
-                  Text(
-                    isOnline ? 'Disponible' : 'Hors ligne',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isOnline
-                          ? Colors.green.shade700
-                          : Colors.grey.shade600,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  Icon(
+                    isExpanded ? Icons.expand_less : Icons.expand_more,
+                    color: Colors.cyan.shade700,
+                    size: 20,
                   ),
                 ],
               ),
             ),
-          ],
-        ),
-        trailing: Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: isOnline ? Colors.green.shade50 : Colors.grey.shade100,
-            shape: BoxShape.circle,
           ),
-          child: IconButton(
-            icon: Icon(
-              Icons.call,
-              color: isOnline
-                  ? Colors.green.shade700
-                  : Colors.grey.shade500,
+          // 🆕 Contenu étendu
+          if (isExpanded)
+            AnimatedContainer(
+              duration: Duration(milliseconds: 300),
+              curve: Curves.easeInOut,
+              padding: EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.only(
+                  bottomLeft: Radius.circular(16),
+                  bottomRight: Radius.circular(16),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Divider(height: 1, thickness: 1),
+                  SizedBox(height: 12),
+                  // 🆕 Description
+                  if (contact['description'] != null && contact['description'].toString().isNotEmpty)
+                    _buildInfoSection(
+                      icon: Icons.info_outline,
+                      label: 'À propos',
+                      value: contact['description'],
+                      color: Colors.blue,
+                    ),
+                  // Email
+                  if (contact['email'] != null && contact['email'].toString().isNotEmpty)
+                    _buildInfoSection(
+                      icon: Icons.email_outlined,
+                      label: 'Email',
+                      value: contact['email'],
+                      color: Colors.orange,
+                    ),
+                  // Téléphone
+                  if (contact['telephone'] != null && contact['telephone'].toString().isNotEmpty)
+                    _buildInfoSection(
+                      icon: Icons.phone_outlined,
+                      label: 'Téléphone',
+                      value: contact['telephone'],
+                      color: Colors.green,
+                    ),
+                ],
+              ),
             ),
-            onPressed: isOnline ? () => _makeCall(contact) : null,
+        ],
+      ),
+    );
+  }
+
+  // 🆕 Widget pour afficher une section d'info
+  Widget _buildInfoSection({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              icon,
+              size: 20,
+              color: color,
+            ),
           ),
-        ),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.grey.shade600,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: Colors.black87,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
