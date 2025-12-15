@@ -11,10 +11,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'pages/settings_page.dart';
+import 'services/background_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await ApiService.initializeServerUrl();
+  await initializeBackgroundService();
   runApp(const MyApp());
 }
 
